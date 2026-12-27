@@ -1,0 +1,1982 @@
+openapi: 3.0.3
+info:
+  title: SlotWise API
+  version: 1.0.0
+  description: REST API for appointment booking and waitlist management.
+
+servers:
+  - url: http://localhost:8000/api/v1
+    description: Local server
+
+tags:
+  - name: Health
+    description: API status
+  - name: Users
+    description: Authentication and user endpoints
+  - name: Businesses
+    description: Business management
+  - name: Services
+    description: Services offered by businesses
+  - name: Bookings
+    description: Appointment bookings and availability
+  - name: Waitlist
+    description: Waitlist for fully booked slots
+
+paths:
+  /health:
+    get:
+      tags: [Health]
+      summary: Health check
+      description: Public endpoint, no token needed. Confirms the API is running.
+      responses:
+        "200":
+          description: API is running
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    example: success
+                  message:
+                    type: string
+                    example: SlotWise API is running
+
+  /users:
+    post:
+      tags: [Users]
+      summary: Sign up a new user
+      description: Creates a customer account and returns a JWT token (also set as an httpOnly `jwt` cookie).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SignupRequest"
+      responses:
+        "201":
+          description: User created successfully
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TokenResponse"
+        "400":
+          description: Validation error (missing field, invalid email, password shorter than 8, passwords not matched)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                status: fail
+                message: Invalid Input Data Passwords are not matched !
+        "409":
+          description: Email already exists
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                status: fail
+                message: "'email: omnia@example.com already exists, please enter another one !"
+
+  /users/login:
+    post:
+      tags: [Users]
+      summary: Log in a user
+      description: Validates email and password, then returns a JWT token (also set as an httpOnly `jwt` cookie).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/LoginRequest"
+      responses:
+        "200":
+          description: Logged in successfully
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TokenResponse"
+        "400":
+          description: Email or password missing
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                status: fail
+                message: Please Provide email and password !
+        "401":
+          description: Incorrect email or password
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                status: fail
+                message: Incorrect email or password !
+
+  /users/logout:
+    patch:
+      tags: [Users]
+      summary: Log out the current user
+      description: Increments the user's token version, which invalidates all previously issued tokens.
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Logged out successfully
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    example: "Success !"
+                  message:
+                    type: string
+                    example: You are Logged Out Successfully !
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+
+  /users/forgot-password:
+    post:
+      tags: [Users]
+      summary: Request a password reset email
+      description: Sends an email containing a reset token that is valid for 10 minutes.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email]
+              properties:
+                email:
+                  type: string
+                  format: email
+                  example: omnia@example.com
+      responses:
+        "200":
+          description: Reset token sent by email
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    example: "Success !"
+                  message:
+                    type: string
+                    example: Token sent By email !
+        "404":
+          description: No user with this email
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                status: fail
+                message: No user with this email address !
+        "500":
+          description: Email could not be sent
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                status: error
+                message: There was an error while sending the email, please try again later !
+
+  /users/reset-password/{token}:
+    patch:
+      tags: [Users]
+      summary: Reset password using the emailed token
+      description: Sets a new password and logs the user in by returning a new JWT token.
+      parameters:
+        - name: token
+          in: path
+          required: true
+          description: Reset token received by email
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ResetPasswordRequest"
+      responses:
+        "200":
+          description: Password reset successfully
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TokenResponse"
+        "400":
+          description: Validation error (password too short or passwords not matched)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          description: Token is invalid or has expired
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                status: fail
+                message: Token is invalid or had expired !
+
+  /users/update-password:
+    patch:
+      tags: [Users]
+      summary: Update the current user's password
+      description: Requires the current password. Returns a new JWT token.
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdatePasswordRequest"
+      responses:
+        "200":
+          description: Password updated successfully
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TokenResponse"
+        "400":
+          description: Validation error (password too short or passwords not matched)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "401":
+          description: Not logged in, or the current password is incorrect
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                status: fail
+                message: Incorrect current password !
+
+  /users/me:
+    get:
+      tags: [Users]
+      summary: Get the current user
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Current user data
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UserResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+
+  /users/{id}:
+    get:
+      tags: [Users]
+      summary: Get a user by ID (admin only)
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: User ID
+          schema:
+            type: string
+            example: 665f1c2e8b1e4a0012a3b4c5
+      responses:
+        "200":
+          description: User data
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UserResponse"
+        "400":
+          description: Invalid ID format
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: The user is not an admin
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                status: fail
+                message: You have No Permission to Perform this Action !
+        "404":
+          description: No user found with that ID
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                status: fail
+                message: No user found with that ID.
+  # ===================== BUSINESSES =====================
+  /businesses:
+    post:
+      tags: [Businesses]
+      summary: Create a business (owner only)
+      description: The `owner` field is read from the request body, so send your own user ID.
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/BusinessInput"
+      responses:
+        "201":
+          description: Business created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BusinessCreatedResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+    get:
+      tags: [Businesses]
+      summary: Get all businesses (customer, admin)
+      description: Customers only see active businesses. You can filter by any field, e.g. `?category=Beauty`.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/Page"
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Sort"
+        - $ref: "#/components/parameters/Fields"
+      responses:
+        "200":
+          description: List of businesses
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BusinessListResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
+  /businesses/mine:
+    get:
+      tags: [Businesses]
+      summary: Get my businesses (owner only)
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/Page"
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Sort"
+        - $ref: "#/components/parameters/Fields"
+      responses:
+        "200":
+          description: List of the owner's businesses
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BusinessListResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
+  /businesses/mine/{id}:
+    get:
+      tags: [Businesses]
+      summary: Get one of my businesses (owner only)
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      responses:
+        "200":
+          description: Business data
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BusinessResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /businesses/{id}:
+    get:
+      tags: [Businesses]
+      summary: Get a business by ID (customer, admin)
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      responses:
+        "200":
+          description: Business data
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BusinessResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+    patch:
+      tags: [Businesses]
+      summary: Update a business (owner only)
+      description: Send only the fields you want to change.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/BusinessFields"
+            example:
+              description: Updated description
+      responses:
+        "200":
+          description: Business updated
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BusinessUpdateResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /businesses/{id}/activate:
+    patch:
+      tags: [Businesses]
+      summary: Activate a business and all its services (owner only)
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      responses:
+        "200":
+          description: Business activated
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BusinessResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: Role not allowed, or the business is already activated
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                status: fail
+                message: The ID is already activated !
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /businesses/{id}/deactivate:
+    patch:
+      tags: [Businesses]
+      summary: Deactivate a business (owner only)
+      description: Also cancels all waiting waitlist entries, cancels all pending and confirmed bookings, and deactivates all services of the business.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      responses:
+        "200":
+          description: Business deactivated
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BusinessResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  # ===================== SERVICES =====================
+  /services:
+    post:
+      tags: [Services]
+      summary: Create a service (owner only)
+      description: The business must belong to you and be active.
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ServiceInput"
+      responses:
+        "201":
+          description: Service created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ServiceCreatedResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: Role not allowed, you don't own the business, or the business is deactivated
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                status: fail
+                message: You don't own this business.
+    get:
+      tags: [Services]
+      summary: Get all services (customer, admin)
+      description: Customers only see active services. You can filter by any field, e.g. `?business=<id>`.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/Page"
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Sort"
+        - $ref: "#/components/parameters/Fields"
+      responses:
+        "200":
+          description: List of services
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ServiceListResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
+  /services/mine:
+    get:
+      tags: [Services]
+      summary: Get my services (owner only)
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/Page"
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Sort"
+        - $ref: "#/components/parameters/Fields"
+      responses:
+        "200":
+          description: List of the owner's services
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ServiceListResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
+  /services/mine/{id}:
+    get:
+      tags: [Services]
+      summary: Get one of my services (owner only)
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      responses:
+        "200":
+          description: Service data
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ServiceResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /services/{id}:
+    get:
+      tags: [Services]
+      summary: Get a service by ID (customer, admin)
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      responses:
+        "200":
+          description: Service data
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ServiceResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+    patch:
+      tags: [Services]
+      summary: Update a service (owner only)
+      description: Send only the fields you want to change.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ServiceFields"
+            example:
+              price: 200
+      responses:
+        "200":
+          description: Service updated
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ServiceUpdateResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /services/{id}/activate:
+    patch:
+      tags: [Services]
+      summary: Activate a service (owner only)
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      responses:
+        "200":
+          description: Service activated
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ServiceResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: Role not allowed, you don't own the business, or the service is already activated
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                status: fail
+                message: The ID is already activated !
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /services/{id}/deactivate:
+    patch:
+      tags: [Services]
+      summary: Deactivate a service (owner only)
+      description: Also cancels waiting waitlist entries and pending/confirmed bookings of this service.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      responses:
+        "200":
+          description: Service deactivated
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ServiceResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  # ===================== BOOKINGS =====================
+  /bookings:
+    post:
+      tags: [Bookings]
+      summary: Create a booking
+      description: |
+        Any logged-in user can book. The booking is created as `pending`.
+        The start time must be in the future, inside the business working hours, must not cross midnight (UTC), and must not overlap another pending or confirmed booking.
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateBookingRequest"
+      responses:
+        "201":
+          description: Booking created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BookingEnvelopeResponse"
+        "400":
+          description: Missing or invalid service/start time, past time, outside working hours, or business closed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                status: fail
+                message: Booking must be within business working hours.
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: Business or service is deactivated, or an owner is booking in someone else's business
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                status: fail
+                message: Business or Service is deactivated.
+        "404":
+          description: Service or business not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                status: fail
+                message: Service or associated Business not found.
+        "409":
+          description: Time slot already booked
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                status: fail
+                message: This time slot is already booked. Please choose another time.
+    get:
+      tags: [Bookings]
+      summary: Get all bookings (customer, admin)
+      description: Customers only see their own bookings. You can filter by any field, e.g. `?status=pending`.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/Page"
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Sort"
+        - $ref: "#/components/parameters/Fields"
+      responses:
+        "200":
+          description: List of bookings
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BookingListResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
+  /bookings/mine:
+    get:
+      tags: [Bookings]
+      summary: Get bookings of my businesses (owner only)
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/Page"
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Sort"
+        - $ref: "#/components/parameters/Fields"
+      responses:
+        "200":
+          description: List of bookings
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BookingListResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
+  /bookings/mine/{id}:
+    get:
+      tags: [Bookings]
+      summary: Get one booking of my businesses (owner only)
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      responses:
+        "200":
+          description: Booking data
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BookingResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /bookings/availability/{serviceId}:
+    get:
+      tags: [Bookings]
+      summary: Get weekly availability of a service
+      description: Public endpoint, no token needed. Returns free 30-minute-step slots for the week (Monday to Sunday, UTC) that contains the given date.
+      parameters:
+        - name: serviceId
+          in: path
+          required: true
+          description: Service ID
+          schema:
+            type: string
+            example: 665f1c2e8b1e4a0012a3b4e7
+        - name: week
+          in: query
+          required: true
+          description: Any date inside the wanted week, format YYYY-MM-DD
+          schema:
+            type: string
+            example: "2027-01-04"
+      responses:
+        "200":
+          description: Availability for the week
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AvailabilityResponse"
+        "400":
+          description: Invalid week date, or the service/business is inactive
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                status: fail
+                message: Please provide a valid week date using YYYY-MM-DD.
+        "404":
+          description: Service or business not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                status: fail
+                message: No Service Found!
+
+  /bookings/{id}:
+    get:
+      tags: [Bookings]
+      summary: Get a booking by ID (customer, admin)
+      description: Only the customer who made the booking can read it.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      responses:
+        "200":
+          description: Booking data
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BookingResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+    patch:
+      tags: [Bookings]
+      summary: Update a booking (owner only)
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/BookingUpdateRequest"
+      responses:
+        "200":
+          description: Booking updated
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BookingUpdateResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /bookings/{id}/cancel:
+    patch:
+      tags: [Bookings]
+      summary: Cancel a booking (customer who booked, or the business owner)
+      description: Only `pending` or `confirmed` bookings can be cancelled. The released slot is offered to the waitlist.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      responses:
+        "200":
+          description: Booking cancelled
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BookingCancelResponse"
+        "400":
+          description: The booking cannot be cancelled in its current status
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                status: fail
+                message: This booking cannot be cancelled!
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          description: Booking status changed meanwhile
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /bookings/{id}/confirm:
+    patch:
+      tags: [Bookings]
+      summary: Confirm a pending booking (owner only)
+      description: Queues a confirmation email to the customer.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      responses:
+        "200":
+          description: Booking confirmed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BookingEnvelopeResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          description: Only pending bookings can be confirmed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                status: fail
+                message: Only pending bookings can be confirmed!
+
+  /bookings/{id}/reject:
+    patch:
+      tags: [Bookings]
+      summary: Reject a pending booking (owner only)
+      description: The booking becomes `cancelled` and the slot is offered to the waitlist.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      responses:
+        "200":
+          description: Booking rejected
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BookingEnvelopeResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          description: Only pending bookings can be rejected
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                status: fail
+                message: Only pending bookings can be rejected!
+
+  /bookings/{id}/complete:
+    patch:
+      tags: [Bookings]
+      summary: Complete a confirmed booking (owner only)
+      description: Only possible after the booking's scheduled end time.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      responses:
+        "200":
+          description: Booking completed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BookingEnvelopeResponse"
+        "400":
+          description: The booking has not reached its end time yet
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                status: fail
+                message: You cannot complete a booking before its scheduled end time!
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          description: Only confirmed bookings can be completed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                status: fail
+                message: Only confirmed bookings can be completed!
+
+  # ===================== WAITLIST =====================
+  /waitlist:
+    post:
+      tags: [Waitlist]
+      summary: Join the waitlist for a slot (customer only)
+      description: "If the requested slot is free, a pending booking is created immediately (`immediatelyBooked` is true). Otherwise the customer is added as `waiting`."
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/JoinWaitlistRequest"
+      responses:
+        "201":
+          description: Added to the waitlist, or booked immediately
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/JoinWaitlistResponse"
+        "400":
+          description: Missing/invalid service or start time, past time, or outside working hours
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                status: fail
+                message: Please provide a Service ID and requested start time.
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+    get:
+      tags: [Waitlist]
+      summary: Get my waitlist entries (customer only)
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: The customer's waitlist entries, newest first
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WaitlistListResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
+  /waitlist/{id}:
+    get:
+      tags: [Waitlist]
+      summary: Get waiting entries of my businesses (owner only)
+      description: The route is defined as `/waitlist/:business`, but the path value is not used. All `waiting` entries across the owner's businesses are returned, so any value works.
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: Business ID (currently ignored by the server)
+          schema:
+            type: string
+            example: 665f1c2e8b1e4a0012a3b4d6
+      responses:
+        "200":
+          description: Waiting entries across the owner's businesses
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WaitlistListResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+    patch:
+      tags: [Waitlist]
+      summary: Cancel a waitlist entry (customer only)
+      description: If the entry was already booked, its linked booking is cancelled too.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      responses:
+        "200":
+          description: Waitlist entry cancelled
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CancelWaitlistResponse"
+        "400":
+          description: The entry is already cancelled
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                status: fail
+                message: This waitlist entry is already cancelled.
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          description: Waitlist entry not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                status: fail
+                message: Waitlist entry not found.
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+
+  responses:
+    Unauthorized:
+      description: Missing, invalid or expired token
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+          example:
+            status: fail
+            message: You are Not logged in, please log in to get the access !
+
+    Forbidden:
+      description: Your role is not allowed, or you don't own this resource
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+          example:
+            status: fail
+            message: You are not authorized to perform this action!
+    NotFound:
+      description: Resource not found
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+          example:
+            status: fail
+            message: No Doc Found for that ID !
+    BadRequest:
+      description: Invalid input or invalid ID format
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+          example:
+            status: fail
+            message: Invalid value 'abc' for field '_id' !
+
+  parameters:
+    Id:
+      name: id
+      in: path
+      required: true
+      description: Document ID
+      schema:
+        type: string
+        example: 665f1c2e8b1e4a0012a3b4c5
+    Page:
+      name: page
+      in: query
+      description: Page number (default 1)
+      schema:
+        type: integer
+        default: 1
+    Limit:
+      name: limit
+      in: query
+      description: Results per page (default 100)
+      schema:
+        type: integer
+        default: 100
+    Sort:
+      name: sort
+      in: query
+      description: Comma separated fields, prefix with `-` for descending (default `-createdAt`)
+      schema:
+        type: string
+        example: "-createdAt"
+    Fields:
+      name: fields
+      in: query
+      description: Comma separated fields to return
+      schema:
+        type: string
+        example: name,email
+
+  schemas:
+    SignupRequest:
+      type: object
+      required: [name, email, password, passwordConfirm]
+      properties:
+        name:
+          type: string
+          example: Omnia Mahmoud
+        email:
+          type: string
+          format: email
+          example: omnia@example.com
+        password:
+          type: string
+          format: password
+          minLength: 8
+          example: pass1234
+        passwordConfirm:
+          type: string
+          format: password
+          example: pass1234
+    LoginRequest:
+      type: object
+      required: [email, password]
+      properties:
+        email:
+          type: string
+          format: email
+          example: omnia@example.com
+        password:
+          type: string
+          format: password
+          example: pass1234
+    ResetPasswordRequest:
+      type: object
+      required: [password, passwordConfirm]
+      properties:
+        password:
+          type: string
+          format: password
+          minLength: 8
+          example: newpass1234
+        passwordConfirm:
+          type: string
+          format: password
+          example: newpass1234
+    UpdatePasswordRequest:
+      type: object
+      required: [currentPassword, password, passwordConfirm]
+      properties:
+        currentPassword:
+          type: string
+          format: password
+          example: pass1234
+        password:
+          type: string
+          format: password
+          minLength: 8
+          example: newpass1234
+        passwordConfirm:
+          type: string
+          format: password
+          example: newpass1234
+    TokenResponse:
+      type: object
+      properties:
+        status:
+          type: string
+          example: "Success !"
+        token:
+          type: string
+          example: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...
+    User:
+      type: object
+      properties:
+        _id:
+          type: string
+          example: 665f1c2e8b1e4a0012a3b4c5
+        name:
+          type: string
+          example: Omnia Mahmoud
+        email:
+          type: string
+          format: email
+          example: omnia@example.com
+        role:
+          type: string
+          enum: [customer, admin, owner]
+          example: customer
+    UserResponse:
+      type: object
+      properties:
+        status:
+          type: string
+          example: success
+        data:
+          $ref: "#/components/schemas/User"
+    ErrorResponse:
+      type: object
+      properties:
+        status:
+          type: string
+          example: fail
+        message:
+          type: string
+
+    # ---------- Business ----------
+    Address:
+      type: object
+      required: [street, city, country]
+      properties:
+        street:
+          type: string
+          example: 12 Nile Street
+        city:
+          type: string
+          example: Cairo
+        country:
+          type: string
+          example: Egypt
+    WorkingHour:
+      type: object
+      required: [day]
+      properties:
+        day:
+          type: string
+          enum: [Sunday, Monday, Tuesday, Wednesday, Thursday, Friday, Saturday]
+          example: Monday
+        open:
+          type: string
+          description: HH:mm format. Required unless `isClosed` is true.
+          example: "09:00"
+        close:
+          type: string
+          description: HH:mm format, must be after `open`. Required unless `isClosed` is true.
+          example: "17:00"
+        isClosed:
+          type: boolean
+          default: false
+    BusinessFields:
+      type: object
+      properties:
+        name:
+          type: string
+          description: Must be unique
+          example: Glow Beauty Salon
+        email:
+          type: string
+          format: email
+          description: Must be unique
+          example: glow@example.com
+        owner:
+          type: string
+          description: ID of the owner user
+          example: 665f1c2e8b1e4a0012a3b4c5
+        address:
+          $ref: "#/components/schemas/Address"
+        workingHours:
+          type: array
+          description: Exactly 7 entries, one per weekday, each weekday only once
+          items:
+            $ref: "#/components/schemas/WorkingHour"
+          example:
+            - { day: Sunday, open: "09:00", close: "17:00" }
+            - { day: Monday, open: "09:00", close: "17:00" }
+            - { day: Tuesday, open: "09:00", close: "17:00" }
+            - { day: Wednesday, open: "09:00", close: "17:00" }
+            - { day: Thursday, open: "09:00", close: "17:00" }
+            - { day: Friday, isClosed: true }
+            - { day: Saturday, open: "10:00", close: "14:00" }
+        phone:
+          type: string
+          description: Must be unique
+          example: "+201001234567"
+        description:
+          type: string
+          example: Hair and beauty services
+        category:
+          type: string
+          example: Beauty
+    BusinessInput:
+      allOf:
+        - $ref: "#/components/schemas/BusinessFields"
+        - type: object
+          required: [name, email, owner, address, workingHours]
+    Business:
+      allOf:
+        - type: object
+          properties:
+            _id:
+              type: string
+              example: 665f1c2e8b1e4a0012a3b4d6
+            isActive:
+              type: boolean
+              example: true
+            createdAt:
+              type: string
+              format: date-time
+            updatedAt:
+              type: string
+              format: date-time
+        - $ref: "#/components/schemas/BusinessFields"
+    BusinessResponse:
+      type: object
+      properties:
+        status:
+          type: string
+          example: success
+        data:
+          $ref: "#/components/schemas/Business"
+    BusinessCreatedResponse:
+      type: object
+      properties:
+        status:
+          type: string
+          example: Success
+        data:
+          $ref: "#/components/schemas/Business"
+    BusinessListResponse:
+      type: object
+      properties:
+        status:
+          type: string
+          example: success
+        results:
+          type: integer
+          example: 1
+        data:
+          type: array
+          items:
+            $ref: "#/components/schemas/Business"
+    BusinessUpdateResponse:
+      type: object
+      properties:
+        status:
+          type: string
+          example: success
+        data:
+          type: object
+          properties:
+            updatedDoc:
+              $ref: "#/components/schemas/Business"
+
+    # ---------- Service ----------
+    ServiceFields:
+      type: object
+      properties:
+        business:
+          type: string
+          description: ID of the business this service belongs to
+          example: 665f1c2e8b1e4a0012a3b4d6
+        owner:
+          type: string
+          description: ID of the owner user (used by `GET /services/mine`)
+          example: 665f1c2e8b1e4a0012a3b4c5
+        name:
+          type: string
+          description: Unique within the same business
+          example: Haircut
+        description:
+          type: string
+          example: Classic haircut
+        duration:
+          type: integer
+          minimum: 30
+          multipleOf: 30
+          description: Minutes, a multiple of 30
+          example: 60
+        price:
+          type: number
+          minimum: 10
+          example: 150
+    ServiceInput:
+      allOf:
+        - $ref: "#/components/schemas/ServiceFields"
+        - type: object
+          required: [business, name, duration, price]
+    Service:
+      allOf:
+        - type: object
+          properties:
+            _id:
+              type: string
+              example: 665f1c2e8b1e4a0012a3b4e7
+            isActive:
+              type: boolean
+              example: true
+            createdAt:
+              type: string
+              format: date-time
+            updatedAt:
+              type: string
+              format: date-time
+        - $ref: "#/components/schemas/ServiceFields"
+    ServiceResponse:
+      type: object
+      properties:
+        status:
+          type: string
+          example: success
+        data:
+          $ref: "#/components/schemas/Service"
+    ServiceCreatedResponse:
+      type: object
+      properties:
+        status:
+          type: string
+          example: Success
+        data:
+          $ref: "#/components/schemas/Service"
+    ServiceListResponse:
+      type: object
+      properties:
+        status:
+          type: string
+          example: success
+        results:
+          type: integer
+          example: 1
+        data:
+          type: array
+          items:
+            $ref: "#/components/schemas/Service"
+    ServiceUpdateResponse:
+      type: object
+      properties:
+        status:
+          type: string
+          example: success
+        data:
+          type: object
+          properties:
+            updatedDoc:
+              $ref: "#/components/schemas/Service"
+
+    # ---------- Booking ----------
+    Booking:
+      type: object
+      properties:
+        _id:
+          type: string
+          example: 665f1c2e8b1e4a0012a3b4f8
+        business:
+          type: string
+          example: 665f1c2e8b1e4a0012a3b4d6
+        customer:
+          type: string
+          example: 665f1c2e8b1e4a0012a3b4c5
+        service:
+          type: string
+          example: 665f1c2e8b1e4a0012a3b4e7
+        businessName:
+          type: string
+          example: Glow Beauty Salon
+        serviceName:
+          type: string
+          example: Haircut
+        duration:
+          type: integer
+          example: 60
+        price:
+          type: number
+          example: 150
+        status:
+          type: string
+          enum: [pending, confirmed, cancelled, completed]
+          example: pending
+        startTime:
+          type: string
+          format: date-time
+          example: "2027-01-10T10:00:00.000Z"
+        endTime:
+          type: string
+          format: date-time
+          description: Calculated from startTime + duration
+          example: "2027-01-10T11:00:00.000Z"
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+    CreateBookingRequest:
+      type: object
+      required: [service, date]
+      properties:
+        service:
+          type: string
+          description: Service ID
+          example: 665f1c2e8b1e4a0012a3b4e7
+        date:
+          type: string
+          format: date-time
+          description: Booking start time (UTC). Must be in the future, inside working hours, and on a free slot.
+          example: "2027-01-10T10:00:00.000Z"
+    BookingEnvelopeResponse:
+      type: object
+      properties:
+        status:
+          type: string
+          example: success
+        data:
+          type: object
+          properties:
+            booking:
+              $ref: "#/components/schemas/Booking"
+    BookingCancelResponse:
+      type: object
+      properties:
+        status:
+          type: string
+          example: success
+        message:
+          type: string
+          example: Booking cancelled successfully
+        data:
+          type: object
+          properties:
+            booking:
+              $ref: "#/components/schemas/Booking"
+    BookingResponse:
+      type: object
+      properties:
+        status:
+          type: string
+          example: success
+        data:
+          $ref: "#/components/schemas/Booking"
+    BookingListResponse:
+      type: object
+      properties:
+        status:
+          type: string
+          example: success
+        results:
+          type: integer
+          example: 1
+        data:
+          type: array
+          items:
+            $ref: "#/components/schemas/Booking"
+    BookingUpdateRequest:
+      type: object
+      description: Any Booking field to update
+      additionalProperties: true
+      example:
+        status: confirmed
+    BookingUpdateResponse:
+      type: object
+      properties:
+        status:
+          type: string
+          example: success
+        data:
+          type: object
+          properties:
+            updatedDoc:
+              $ref: "#/components/schemas/Booking"
+    AvailabilityResponse:
+      type: object
+      properties:
+        status:
+          type: string
+          example: success
+        results:
+          type: integer
+          example: 7
+        data:
+          type: object
+          properties:
+            service:
+              type: object
+              properties:
+                id:
+                  type: string
+                name:
+                  type: string
+                  example: Haircut
+                duration:
+                  type: integer
+                  example: 60
+            business:
+              type: object
+              properties:
+                id:
+                  type: string
+                name:
+                  type: string
+                  example: Glow Beauty Salon
+            week:
+              type: object
+              properties:
+                start:
+                  type: string
+                  example: "2027-01-04"
+                end:
+                  type: string
+                  example: "2027-01-10"
+            timezone:
+              type: string
+              example: UTC
+            availability:
+              type: array
+              items:
+                type: object
+                properties:
+                  date:
+                    type: string
+                    example: "2027-01-04"
+                  slots:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        time:
+                          type: string
+                          example: "09:00"
+                        startTime:
+                          type: string
+                          format: date-time
+                          example: "2027-01-04T09:00:00.000Z"
+
+    # ---------- Waitlist ----------
+    JoinWaitlistRequest:
+      type: object
+      required: [service, requestedStartTime]
+      properties:
+        service:
+          type: string
+          description: Service ID
+          example: 665f1c2e8b1e4a0012a3b4e7
+        requestedStartTime:
+          type: string
+          format: date-time
+          example: "2027-01-10T10:00:00.000Z"
+    WaitlistEntry:
+      type: object
+      properties:
+        _id:
+          type: string
+          example: 665f1c2e8b1e4a0012a3b509
+        customer:
+          description: User ID, or `{ name, email }` when populated
+          oneOf:
+            - type: string
+            - type: object
+              properties:
+                _id:
+                  type: string
+                name:
+                  type: string
+                email:
+                  type: string
+        business:
+          description: Business ID, or `{ name }` when populated
+          oneOf:
+            - type: string
+            - type: object
+              properties:
+                _id:
+                  type: string
+                name:
+                  type: string
+        service:
+          description: Service ID, or `{ name, duration, price }` when populated
+          oneOf:
+            - type: string
+            - type: object
+              properties:
+                _id:
+                  type: string
+                name:
+                  type: string
+                duration:
+                  type: integer
+                price:
+                  type: number
+        requestedStartTime:
+          type: string
+          format: date-time
+          example: "2027-01-10T10:00:00.000Z"
+        status:
+          type: string
+          enum: [waiting, booked, cancelled]
+          example: waiting
+        booking:
+          nullable: true
+          description: Booking ID (or the populated booking) once the entry is booked
+          oneOf:
+            - type: string
+            - $ref: "#/components/schemas/Booking"
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+    JoinWaitlistResponse:
+      type: object
+      properties:
+        status:
+          type: string
+          example: success
+        message:
+          type: string
+          example: You have been added to the waitlist.
+        data:
+          type: object
+          properties:
+            waitlistEntry:
+              $ref: "#/components/schemas/WaitlistEntry"
+            booking:
+              nullable: true
+              allOf:
+                - $ref: "#/components/schemas/Booking"
+            immediatelyBooked:
+              type: boolean
+              example: false
+    WaitlistListResponse:
+      type: object
+      properties:
+        status:
+          type: string
+          example: success
+        results:
+          type: integer
+          example: 1
+        data:
+          type: object
+          properties:
+            entries:
+              type: array
+              items:
+                $ref: "#/components/schemas/WaitlistEntry"
+    CancelWaitlistResponse:
+      type: object
+      properties:
+        status:
+          type: string
+          example: success
+        message:
+          type: string
+          example: Waitlist entry cancelled successfully.
+        data:
+          type: object
+          properties:
+            waitlistEntry:
+              $ref: "#/components/schemas/WaitlistEntry"
+            cancelledBooking:
+              nullable: true
+              allOf:
+                - $ref: "#/components/schemas/Booking"
