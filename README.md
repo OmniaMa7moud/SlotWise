@@ -364,55 +364,6 @@ flowchart TD
     H -- No: Inactive or Not Found --> P[Update Waitlist entry status to cancelled]
 ```
 
-#### B. Sequence Diagram
-
-```mermaid
-sequenceDiagram
-    autonumber
-    actor Actor as Customer or Owner
-    participant API as Express REST API
-    participant DB as MongoDB
-    participant BQueue as BullMQ bookingQueue
-    participant BWorker as Booking Worker
-    participant EQueue as BullMQ emailQueue
-    participant EWorker as Email Worker
-    participant SMTP as SMTP Server
-
-    Actor->>API: Cancel or reject booking
-    API->>DB: Update Booking status to cancelled or rejected
-    DB-->>API: Booking updated
-    API->>BQueue: Enqueue process-waitlist job
-    BQueue-->>API: Job enqueued
-    API-->>Actor: 200 OK - Booking updated
-
-    Note over BQueue,BWorker: Background Job Processing - Concurrency 1
-    BWorker->>BQueue: Fetch next process-waitlist job
-    BWorker->>DB: Query waiting entries in FIFO order
-    DB-->>BWorker: Candidate waitlist entry
-
-    alt Candidate found and slot is free
-        BWorker->>DB: Transaction - Create pending Booking
-        BWorker->>DB: Transaction - Update Waitlist to booked
-        DB-->>BWorker: Transaction committed
-        BWorker->>EQueue: Enqueue booking-confirmation email job
-        BWorker-->>BQueue: Job completed successfully
-
-        Note over EQueue,EWorker: Email Worker Processing - Concurrency 5
-        EWorker->>EQueue: Fetch booking-confirmation job
-        EWorker->>SMTP: Send booking confirmation email to customer
-        SMTP-->>EWorker: Email delivered
-        EWorker-->>EQueue: Email job completed
-    else Slot re-occupied - 409 Conflict
-        BWorker->>DB: Keep entry status as waiting
-        BWorker-->>BQueue: Job completed
-    else Service or Business deactivated - 403 or 404
-        BWorker->>DB: Update entry status to cancelled
-        BWorker-->>BQueue: Job completed
-    end
-```
-
----
-
 ## 📡 API Documentation & Route Inventory
 
 Live Swagger documentation is accessible at:
