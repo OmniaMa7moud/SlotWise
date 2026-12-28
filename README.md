@@ -269,7 +269,7 @@ erDiagram
         ObjectId service FK
         datetime requestedStartTime "UTC"
         string status "waiting | booked | cancelled"
-        ObjectId linkedBooking FK
+        ObjectId booking FK "references Booking"
     }
 ```
 
@@ -343,39 +343,71 @@ sequenceDiagram
 
 ### 2. Asynchronous Waitlist Processing Flow
 
+#### A. Logic Flowchart
+
+```mermaid
+flowchart TD
+    A[Booking Cancelled or Rejected] --> B[Enqueue 'process-waitlist' job to bookingQueue]
+    B --> C[Redis stores job state]
+    C --> D[Booking Worker consumes job concurrency: 1]
+    D --> E[Query oldest 'waiting' entry for business & start time FIFO]
+    E --> F[Start MongoDB Session & Transaction]
+    F --> G[Re-verify service & business active state and slot availability]
+    G --> H{Slot available & candidate eligible?}
+    H -- Yes --> I[Create pending Booking]
+    I --> J[Update Waitlist entry: status = 'booked', booking = bookingId]
+    J --> K[Commit Transaction]
+    K --> L[Enqueue 'booking-confirmation' job to emailQueue]
+    L --> M[Email Worker consumes job concurrency: 5]
+    M --> N[Send confirmation email via Nodemailer / SMTP]
+    H -- No: Slot re-occupied (409) --> O[Leave entry as 'waiting']
+    H -- No: Inactive / Not Found (403/404) --> P[Update Waitlist entry: status = 'cancelled']
+```
+
+#### B. Sequence Diagram
+
 ```mermaid
 sequenceDiagram
     autonumber
     actor Actor as Customer / Owner
-    participant API as Express API
+    participant API as Express API (/api/v1/bookings)
     participant DB as MongoDB
-    participant Queue as BullMQ (Redis)
-    participant Worker as Booking Worker Process
-    participant EmailQueue as Email Queue (BullMQ)
-    participant EmailWorker as Email Worker Process
-    participant SMTP as SMTP Server
+    participant BQueue as BullMQ: bookingQueue (Redis)
+    participant BWorker as Booking Worker Process
+    participant EQueue as BullMQ: emailQueue (Redis)
+    participant EWorker as Email Worker Process
+    participant SMTP as SMTP Server (Nodemailer)
 
     Actor->>API: PATCH /api/v1/bookings/:id/cancel (or /reject)
-    API->>DB: Update Booking status to 'cancelled' / 'rejected'
+    API->>DB: Update Booking status to 'cancelled'
     DB-->>API: Booking updated
-    API->>Queue: Enqueue 'process-waitlist' job (businessId, startTime)
-    API-->>Actor: 200 OK (Booking cancelled)
+    API->>BQueue: enqueueWaitlistProcessing(booking) -> 'process-waitlist'
+    BQueue-->>API: Job enqueued (jobId: waitlist-business-startTime)
+    API-->>Actor: 200 OK (Booking cancelled / rejected)
 
-    Note over Queue,Worker: Asynchronous Background Processing
-    Worker->>Queue: Fetch next 'process-waitlist' job
-    Worker->>DB: Find oldest 'waiting' entry for slot
-    DB-->>Worker: Candidate waitlist entry
-    Worker->>DB: Verify slot availability & active state
-    alt Candidate eligible & slot available
-        Worker->>DB: Create 'pending' Booking for waitlisted customer
-        Worker->>DB: Update Waitlist entry (status: 'booked', linkedBooking: id)
-        Worker->>EmailQueue: Enqueue 'booking-confirmation' job
-        Note over EmailQueue,EmailWorker: Email Notification Worker
-        EmailWorker->>EmailQueue: Fetch email job
-        EmailWorker->>SMTP: Send confirmation email to customer
-        SMTP-->>EmailWorker: Email delivered
-    else Slot unavailable / No entries
-        Worker->>Worker: Complete job without state mutation
+    Note over BQueue,BWorker: Asynchronous Background Job (Concurrency: 1)
+    BWorker->>BQueue: Fetch next 'process-waitlist' job
+    BWorker->>DB: Query waiting entries (FIFO: createdAt ASC)
+    DB-->>BWorker: Candidate waitlist entry
+
+    alt Candidate found & slot is free
+        BWorker->>DB: [Transaction] Create pending Booking
+        BWorker->>DB: [Transaction] Update Waitlist (status: 'booked', booking: bookingId)
+        DB-->>BWorker: Transaction committed
+        BWorker->>EQueue: enqueueBookingConfirmationEmail(createdBooking)
+        BWorker-->>BQueue: Job completed successfully
+
+        Note over EQueue,EWorker: Asynchronous Email Worker (Concurrency: 5)
+        EWorker->>EQueue: Fetch 'booking-confirmation' job
+        EWorker->>SMTP: Send booking confirmation email to customer
+        SMTP-->>EWorker: Email delivered
+        EWorker-->>EQueue: Email job completed
+    else Slot re-occupied (409 Conflict)
+        BWorker->>DB: Keep entry status as 'waiting'
+        BWorker-->>BQueue: Job completed
+    else Service / Business deactivated (403/404)
+        BWorker->>DB: Update entry status to 'cancelled'
+        BWorker-->>BQueue: Job completed
     end
 ```
 
