@@ -90,33 +90,33 @@ SlotWise follows a **Layered Architecture** with an **Event-Driven Asynchronous 
 
 ```mermaid
 flowchart TB
-    subgraph ClientLayer [Client & Documentation Layer]
-        Client[Client Applications / Insomnia / Mobile]
-        Swagger[Swagger UI / OpenAPI Documentation]
+    subgraph ClientLayer [Client and Documentation Layer]
+        Client["Client Applications / Insomnia / Mobile"]
+        Swagger["Swagger UI / OpenAPI Documentation"]
     end
 
     subgraph APIServer [Express.js REST API Server Process]
-        App[Express App / app.js]
-        Routes[Routers /routes]
-        Auth[Auth & RBAC Middleware]
-        Controllers[Controllers /controllers]
-        Services[Services /src/services]
-        Utils[Utils & Helpers /utils]
-        Producers[BullMQ Queue Producers /src/queues]
+        App["Express App (app.js)"]
+        Routes["Routers (/routes)"]
+        Auth["Auth & RBAC Middleware"]
+        Controllers["Controllers (/controllers)"]
+        Services["Services (/src/services)"]
+        Utils["Utils & Helpers (/utils)"]
+        Producers["BullMQ Queue Producers (/src/queues)"]
     end
 
-    subgraph DataStorage [Storage & Message Broker Layer]
-        MongoDB[(MongoDB / Mongoose ODM)]
-        Redis[(Redis - Job Store & Queue Broker)]
+    subgraph DataStorage [Storage and Message Broker Layer]
+        MongoDB[("MongoDB / Mongoose ODM")]
+        Redis[("Redis - Job Store & Queue Broker")]
     end
 
     subgraph BackgroundWorkers [Independent Background Worker Processes]
-        BookingWorker[Booking & Waitlist Worker /src/workers/bookingWorker.js]
-        EmailWorker[Email Notification Worker /src/workers/emailWorker.js]
+        BookingWorker["Booking & Waitlist Worker (bookingWorker.js)"]
+        EmailWorker["Email Notification Worker (emailWorker.js)"]
     end
 
     subgraph ExternalServices [External Services]
-        SMTP[SMTP Email Server / Nodemailer]
+        SMTP["SMTP Email Server / Nodemailer"]
     end
 
     Client --> App
@@ -215,22 +215,22 @@ SlotWise/
 
 ```mermaid
 erDiagram
-    USER ||--o{ BUSINESS : "owns"
-    BUSINESS ||--o{ SERVICE : "offers"
-    USER ||--o{ BOOKING : "creates (customer)"
-    BUSINESS ||--o{ BOOKING : "receives"
-    SERVICE ||--o{ BOOKING : "booked_for"
-    USER ||--o{ WAITLIST : "joins (customer)"
-    BUSINESS ||--o{ WAITLIST : "contains"
-    SERVICE ||--o{ WAITLIST : "targets"
-    BOOKING o|--o| WAITLIST : "linked_to"
+    USER ||--o{ BUSINESS : owns
+    BUSINESS ||--o{ SERVICE : offers
+    USER ||--o{ BOOKING : creates
+    BUSINESS ||--o{ BOOKING : receives
+    SERVICE ||--o{ BOOKING : booked_for
+    USER ||--o{ WAITLIST : joins
+    BUSINESS ||--o{ WAITLIST : contains
+    SERVICE ||--o{ WAITLIST : targets
+    BOOKING o|--o| WAITLIST : linked_to
 
     USER {
         ObjectId _id PK
         string name
         string email
         string password
-        string role "customer | owner | admin"
+        string role
     }
 
     BUSINESS {
@@ -238,16 +238,16 @@ erDiagram
         ObjectId owner FK
         string name
         boolean isActive
-        array workingDays "['Monday', 'Tuesday', ...]"
-        string openingTime "HH:mm"
-        string closingTime "HH:mm"
+        array workingDays
+        string openingTime
+        string closingTime
     }
 
     SERVICE {
         ObjectId _id PK
         ObjectId business FK
         string name
-        number duration "minutes (min 30)"
+        number duration
         number price
         boolean isActive
     }
@@ -257,9 +257,9 @@ erDiagram
         ObjectId customer FK
         ObjectId business FK
         ObjectId service FK
-        datetime startTime "UTC"
-        datetime endTime "UTC"
-        string status "pending | confirmed | rejected | cancelled | completed"
+        datetime startTime
+        datetime endTime
+        string status
     }
 
     WAITLIST {
@@ -267,9 +267,9 @@ erDiagram
         ObjectId customer FK
         ObjectId business FK
         ObjectId service FK
-        datetime requestedStartTime "UTC"
-        string status "waiting | booked | cancelled"
-        ObjectId booking FK "references Booking"
+        datetime requestedStartTime
+        string status
+        ObjectId booking FK
     }
 ```
 
@@ -315,27 +315,27 @@ erDiagram
 ```mermaid
 sequenceDiagram
     autonumber
-    actor Customer
-    participant API as Express API (/api/v1/bookings)
-    participant Service as Booking Service
-    participant DB as MongoDB
+    actor Customer as "Customer"
+    participant API as "Express REST API"
+    participant Service as "Booking Service"
+    participant DB as "MongoDB"
 
     Customer->>API: POST /api/v1/bookings (serviceId, startTime)
-    API->>API: Authenticate JWT & verify role
+    API->>API: Authenticate JWT and verify role
     API->>Service: Validate request
     Service->>DB: Fetch Service and parent Business
-    DB-->>Service: Service & Business details
-    Service->>Service: Check active status & working hours (UTC)
-    Service->>DB: Query overlapping [pending, confirmed] bookings
+    DB-->>Service: Service and Business details
+    Service->>Service: Check active status and working hours in UTC
+    Service->>DB: Query overlapping pending or confirmed bookings
     DB-->>Service: Overlapping records
     alt Slot is Available
-        Service->>DB: Insert new Booking (status: "pending")
+        Service->>DB: Insert new Booking (status: pending)
         DB-->>Service: Persisted booking document
         Service-->>API: Booking created successfully
         API-->>Customer: 201 Created (Booking details)
     else Slot is Occupied
         Service-->>API: Slot conflict error
-        API-->>Customer: 409 Conflict (Slot occupied - Suggest Waitlist)
+        API-->>Customer: 409 Conflict (Slot occupied)
     end
 ```
 
@@ -347,21 +347,21 @@ sequenceDiagram
 
 ```mermaid
 flowchart TD
-    A[Booking Cancelled or Rejected] --> B[Enqueue 'process-waitlist' job to bookingQueue]
-    B --> C[Redis stores job state]
-    C --> D[Booking Worker consumes job concurrency: 1]
-    D --> E[Query oldest 'waiting' entry for business & start time FIFO]
-    E --> F[Start MongoDB Session & Transaction]
-    F --> G[Re-verify service & business active state and slot availability]
-    G --> H{Slot available & candidate eligible?}
-    H -- Yes --> I[Create pending Booking]
-    I --> J[Update Waitlist entry: status = 'booked', booking = bookingId]
-    J --> K[Commit Transaction]
-    K --> L[Enqueue 'booking-confirmation' job to emailQueue]
-    L --> M[Email Worker consumes job concurrency: 5]
-    M --> N[Send confirmation email via Nodemailer / SMTP]
-    H -- No: Slot re-occupied (409) --> O[Leave entry as 'waiting']
-    H -- No: Inactive / Not Found (403/404) --> P[Update Waitlist entry: status = 'cancelled']
+    A[Booking Cancelled or Rejected] --> B["Enqueue process-waitlist job to bookingQueue"]
+    B --> C["Redis stores job state"]
+    C --> D["Booking Worker consumes job (concurrency: 1)"]
+    D --> E["Query oldest 'waiting' entry (FIFO)"]
+    E --> F["Start MongoDB Session & Transaction"]
+    F --> G["Re-verify service & business active state and availability"]
+    G --> H{"Slot available & candidate eligible?"}
+    H -- Yes --> I["Create pending Booking"]
+    I --> J["Update Waitlist entry: status = 'booked', booking = bookingId"]
+    J --> K["Commit Transaction"]
+    K --> L["Enqueue booking-confirmation job to emailQueue"]
+    L --> M["Email Worker consumes job (concurrency: 5)"]
+    M --> N["Send confirmation email via SMTP"]
+    H -- No: Slot occupied (409) --> O["Leave entry as 'waiting'"]
+    H -- No: Inactive (403/404) --> P["Update Waitlist entry: status = 'cancelled'"]
 ```
 
 #### B. Sequence Diagram
@@ -369,44 +369,44 @@ flowchart TD
 ```mermaid
 sequenceDiagram
     autonumber
-    actor Actor as Customer / Owner
-    participant API as Express API (/api/v1/bookings)
-    participant DB as MongoDB
-    participant BQueue as BullMQ: bookingQueue (Redis)
-    participant BWorker as Booking Worker Process
-    participant EQueue as BullMQ: emailQueue (Redis)
-    participant EWorker as Email Worker Process
-    participant SMTP as SMTP Server (Nodemailer)
+    actor Actor as "Customer / Owner"
+    participant API as "Express REST API"
+    participant DB as "MongoDB"
+    participant BQueue as "BullMQ: bookingQueue"
+    participant BWorker as "Booking Worker"
+    participant EQueue as "BullMQ: emailQueue"
+    participant EWorker as "Email Worker"
+    participant SMTP as "SMTP Server"
 
-    Actor->>API: PATCH /api/v1/bookings/:id/cancel (or /reject)
-    API->>DB: Update Booking status to 'cancelled'
+    Actor->>API: PATCH /api/v1/bookings/:id/cancel or :id/reject
+    API->>DB: Update Booking status to cancelled or rejected
     DB-->>API: Booking updated
-    API->>BQueue: enqueueWaitlistProcessing(booking) -> 'process-waitlist'
-    BQueue-->>API: Job enqueued (jobId: waitlist-business-startTime)
-    API-->>Actor: 200 OK (Booking cancelled / rejected)
+    API->>BQueue: Enqueue process-waitlist job
+    BQueue-->>API: Job enqueued
+    API-->>Actor: 200 OK (Booking updated)
 
-    Note over BQueue,BWorker: Asynchronous Background Job (Concurrency: 1)
-    BWorker->>BQueue: Fetch next 'process-waitlist' job
+    Note over BQueue,BWorker: Background Job Processing (Concurrency: 1)
+    BWorker->>BQueue: Fetch next process-waitlist job
     BWorker->>DB: Query waiting entries (FIFO: createdAt ASC)
     DB-->>BWorker: Candidate waitlist entry
 
-    alt Candidate found & slot is free
+    alt Candidate found and slot is free
         BWorker->>DB: [Transaction] Create pending Booking
-        BWorker->>DB: [Transaction] Update Waitlist (status: 'booked', booking: bookingId)
+        BWorker->>DB: [Transaction] Update Waitlist (status: booked, booking: bookingId)
         DB-->>BWorker: Transaction committed
-        BWorker->>EQueue: enqueueBookingConfirmationEmail(createdBooking)
+        BWorker->>EQueue: Enqueue booking-confirmation email job
         BWorker-->>BQueue: Job completed successfully
 
-        Note over EQueue,EWorker: Asynchronous Email Worker (Concurrency: 5)
-        EWorker->>EQueue: Fetch 'booking-confirmation' job
+        Note over EQueue,EWorker: Email Worker Processing (Concurrency: 5)
+        EWorker->>EQueue: Fetch booking-confirmation job
         EWorker->>SMTP: Send booking confirmation email to customer
         SMTP-->>EWorker: Email delivered
         EWorker-->>EQueue: Email job completed
     else Slot re-occupied (409 Conflict)
-        BWorker->>DB: Keep entry status as 'waiting'
+        BWorker->>DB: Keep entry status as waiting
         BWorker-->>BQueue: Job completed
-    else Service / Business deactivated (403/404)
-        BWorker->>DB: Update entry status to 'cancelled'
+    else Service or Business deactivated (403/404)
+        BWorker->>DB: Update entry status to cancelled
         BWorker-->>BQueue: Job completed
     end
 ```
