@@ -315,27 +315,27 @@ erDiagram
 ```mermaid
 sequenceDiagram
     autonumber
-    actor Customer as "Customer"
-    participant API as "Express REST API"
-    participant Service as "Booking Service"
-    participant DB as "MongoDB"
+    actor Customer as Customer
+    participant API as Express REST API
+    participant Service as Booking Service
+    participant DB as MongoDB
 
-    Customer->>API: POST /api/v1/bookings (serviceId, startTime)
+    Customer->>API: Submit booking request with serviceId and startTime
     API->>API: Authenticate JWT and verify role
-    API->>Service: Validate request
+    API->>Service: Validate request parameters
     Service->>DB: Fetch Service and parent Business
     DB-->>Service: Service and Business details
     Service->>Service: Check active status and working hours in UTC
     Service->>DB: Query overlapping pending or confirmed bookings
     DB-->>Service: Overlapping records
     alt Slot is Available
-        Service->>DB: Insert new Booking (status: pending)
+        Service->>DB: Insert new Booking with pending status
         DB-->>Service: Persisted booking document
         Service-->>API: Booking created successfully
-        API-->>Customer: 201 Created (Booking details)
+        API-->>Customer: 201 Created with booking details
     else Slot is Occupied
         Service-->>API: Slot conflict error
-        API-->>Customer: 409 Conflict (Slot occupied)
+        API-->>Customer: 409 Conflict - Slot occupied
     end
 ```
 
@@ -347,21 +347,21 @@ sequenceDiagram
 
 ```mermaid
 flowchart TD
-    A[Booking Cancelled or Rejected] --> B["Enqueue process-waitlist job to bookingQueue"]
-    B --> C["Redis stores job state"]
-    C --> D["Booking Worker consumes job (concurrency: 1)"]
-    D --> E["Query oldest 'waiting' entry (FIFO)"]
-    E --> F["Start MongoDB Session & Transaction"]
-    F --> G["Re-verify service & business active state and availability"]
-    G --> H{"Slot available & candidate eligible?"}
-    H -- Yes --> I["Create pending Booking"]
-    I --> J["Update Waitlist entry: status = 'booked', booking = bookingId"]
-    J --> K["Commit Transaction"]
-    K --> L["Enqueue booking-confirmation job to emailQueue"]
-    L --> M["Email Worker consumes job (concurrency: 5)"]
-    M --> N["Send confirmation email via SMTP"]
-    H -- No: Slot occupied (409) --> O["Leave entry as 'waiting'"]
-    H -- No: Inactive (403/404) --> P["Update Waitlist entry: status = 'cancelled'"]
+    A[Booking Cancelled or Rejected] --> B[Enqueue process-waitlist job to bookingQueue]
+    B --> C[Redis stores job state]
+    C --> D[Booking Worker consumes job concurrency 1]
+    D --> E[Query oldest waiting entry FIFO]
+    E --> F[Start MongoDB Session and Transaction]
+    F --> G[Re-verify service and business active state and availability]
+    G --> H{Slot available and candidate eligible?}
+    H -- Yes --> I[Create pending Booking]
+    I --> J[Update Waitlist entry to booked and link bookingId]
+    J --> K[Commit Transaction]
+    K --> L[Enqueue booking-confirmation job to emailQueue]
+    L --> M[Email Worker consumes job concurrency 5]
+    M --> N[Send confirmation email via SMTP]
+    H -- No: Slot occupied --> O[Leave entry as waiting]
+    H -- No: Inactive or Not Found --> P[Update Waitlist entry status to cancelled]
 ```
 
 #### B. Sequence Diagram
@@ -369,43 +369,43 @@ flowchart TD
 ```mermaid
 sequenceDiagram
     autonumber
-    actor Actor as "Customer / Owner"
-    participant API as "Express REST API"
-    participant DB as "MongoDB"
-    participant BQueue as "BullMQ: bookingQueue"
-    participant BWorker as "Booking Worker"
-    participant EQueue as "BullMQ: emailQueue"
-    participant EWorker as "Email Worker"
-    participant SMTP as "SMTP Server"
+    actor Actor as Customer or Owner
+    participant API as Express REST API
+    participant DB as MongoDB
+    participant BQueue as BullMQ bookingQueue
+    participant BWorker as Booking Worker
+    participant EQueue as BullMQ emailQueue
+    participant EWorker as Email Worker
+    participant SMTP as SMTP Server
 
-    Actor->>API: PATCH /api/v1/bookings/:id/cancel or :id/reject
+    Actor->>API: Cancel or reject booking
     API->>DB: Update Booking status to cancelled or rejected
     DB-->>API: Booking updated
     API->>BQueue: Enqueue process-waitlist job
     BQueue-->>API: Job enqueued
-    API-->>Actor: 200 OK (Booking updated)
+    API-->>Actor: 200 OK - Booking updated
 
-    Note over BQueue,BWorker: Background Job Processing (Concurrency: 1)
+    Note over BQueue,BWorker: Background Job Processing - Concurrency 1
     BWorker->>BQueue: Fetch next process-waitlist job
-    BWorker->>DB: Query waiting entries (FIFO: createdAt ASC)
+    BWorker->>DB: Query waiting entries in FIFO order
     DB-->>BWorker: Candidate waitlist entry
 
     alt Candidate found and slot is free
-        BWorker->>DB: [Transaction] Create pending Booking
-        BWorker->>DB: [Transaction] Update Waitlist (status: booked, booking: bookingId)
+        BWorker->>DB: Transaction - Create pending Booking
+        BWorker->>DB: Transaction - Update Waitlist to booked
         DB-->>BWorker: Transaction committed
         BWorker->>EQueue: Enqueue booking-confirmation email job
         BWorker-->>BQueue: Job completed successfully
 
-        Note over EQueue,EWorker: Email Worker Processing (Concurrency: 5)
+        Note over EQueue,EWorker: Email Worker Processing - Concurrency 5
         EWorker->>EQueue: Fetch booking-confirmation job
         EWorker->>SMTP: Send booking confirmation email to customer
         SMTP-->>EWorker: Email delivered
         EWorker-->>EQueue: Email job completed
-    else Slot re-occupied (409 Conflict)
+    else Slot re-occupied - 409 Conflict
         BWorker->>DB: Keep entry status as waiting
         BWorker-->>BQueue: Job completed
-    else Service or Business deactivated (403/404)
+    else Service or Business deactivated - 403 or 404
         BWorker->>DB: Update entry status to cancelled
         BWorker-->>BQueue: Job completed
     end
@@ -529,7 +529,7 @@ EMAIL_FROM="SlotWise Support <support@slotwise.com>"
 ### Step 1: Clone Repository
 
 ```bash
-git clone https://github.com/your-username/SlotWise.git
+git clone  https://github.com/OmniaMa7moud/SlotWise.git
 cd SlotWise
 ```
 
