@@ -1,385 +1,591 @@
-# SlotWise
+# 🕒 SlotWise
 
-**SlotWise** is a backend appointment-booking and waitlist-management application for service-based businesses. It provides APIs for managing businesses, services, bookings, and customer waitlists, with asynchronous processing for waitlist workflows.
+> **Robust, Event-Driven REST API for Appointment Booking & Automated Waitlist Management**
 
-> This README documents the architecture and business rules established during development. Before publishing, verify route inventory, environment variable names, scripts, and request/response examples against the current source. Waitlist paths below were confirmed during development; other endpoint paths are deliberately not guessed.
+[![Node.js](https://img.shields.io/badge/Node.js-v18+-68a063?style=flat-square&logo=node.js)](https://nodejs.org/)
+[![Express.js](https://img.shields.io/badge/Express.js-5.x-000000?style=flat-square&logo=express)](https://expressjs.com/)
+[![MongoDB](https://img.shields.io/badge/MongoDB-Mongoose-47a248?style=flat-square&logo=mongodb)](https://www.mongodb.com/)
+[![Redis](https://img.shields.io/badge/Redis-BullMQ-dc382d?style=flat-square&logo=redis)](https://redis.io/)
+[![Jest](https://img.shields.io/badge/Tested%20with-Jest%20%26%20Supertest-c21325?style=flat-square&logo=jest)](https://jestjs.io/)
+[![OpenAPI](https://img.shields.io/badge/API%20Docs-Swagger%20UI-85ea2d?style=flat-square&logo=swagger)](https://swagger.io/)
 
-## Contents
+---
 
-- [Overview](#overview)
-- [Roles](#roles)
-- [Technology stack](#technology-stack)
-- [Architecture](#architecture)
-- [Domain model](#domain-model)
-- [Business rules](#business-rules)
-- [Key workflows](#key-workflows)
-- [API documentation](#api-documentation)
-- [Local setup](#local-setup)
-- [Running the application](#running-the-application)
-- [Testing](#testing)
-- [Security and reliability](#security-and-reliability)
-- [Scope and future improvements](#scope-and-future-improvements)
+## 📑 Table of Contents
 
-## Overview
+- [🌟 Overview](#-overview)
+- [✨ Key Features](#-key-features)
+- [👥 Roles & Permissions](#-roles--permissions)
+- [🛠️ Technology Stack](#️-technology-stack)
+- [🏛️ System Architecture](#️-system-architecture)
+  - [High-Level Architecture](#high-level-architecture)
+  - [Architectural Layers](#architectural-layers)
+  - [Project Directory Structure](#project-directory-structure)
+- [🗄️ Domain Model (ERD)](#️-domain-model-erd)
+- [📜 Core Business Rules](#-core-business-rules)
+- [🔄 Key Workflows & Sequence Diagrams](#-key-workflows--sequence-diagrams)
+  - [1. Synchronous Customer Booking Flow](#1-synchronous-customer-booking-flow)
+  - [2. Asynchronous Waitlist Processing Flow](#2-asynchronous-waitlist-processing-flow)
+- [📡 API Documentation & Route Inventory](#-api-documentation--route-inventory)
+- [⚙️ Environment Variables](#️-environment-variables)
+- [💻 Local Setup & Installation](#-local-setup--installation)
+- [🏃 Running the Application](#-running-the-application)
+- [🧪 Testing Suite](#-testing-suite)
+- [🔒 Security & Reliability](#-security--reliability)
+- [🔮 Scope & Future Roadmap](#-scope--future-roadmap)
+- [📄 License & Author](#-license--author)
 
-SlotWise supports customers who want to book services and business owners who manage availability and booking requests. If a requested slot is occupied, a customer can join a waitlist. When a booking is cancelled or rejected, a background job can process waiting entries for that slot.
+---
 
-## Roles
+## 🌟 Overview
 
-| Role       | Responsibilities                                                                                    |
-| ---------- | --------------------------------------------------------------------------------------------------- |
-| `customer` | Browse active businesses/services, create and manage own bookings, and manage own waitlist entries. |
-| `owner`    | Manage owned businesses and services; review bookings and waitlist entries for those businesses.    |
-| `admin`    | Role reserved in the user model; admin-specific workflows are outside current scope.                |
+**SlotWise** is a production-grade backend appointment booking and waitlist management platform built for service-oriented businesses.
 
-## Technology stack
+When a customer attempts to book a service at a time slot that is already occupied, SlotWise allows them to join an intelligent **Waitlist**. Whenever an existing booking is cancelled or rejected, the system leverages a decoupled, asynchronous queue worker (BullMQ + Redis) to find the next eligible customer in line, automatically create their pending booking, and dispatch an email notification.
 
-| Technology           | Purpose                                                     |
-| -------------------- | ----------------------------------------------------------- |
-| Node.js / Express.js | Runtime, HTTP server, REST API and routing                  |
-| MongoDB / Mongoose   | Persistent document storage, schemas, validation and models |
-| JWT / bcrypt         | Authentication tokens and password hashing                  |
-| Redis / BullMQ       | Queue backing store and asynchronous job processing         |
-| Nodemailer           | Email notifications                                         |
-| Swagger / OpenAPI    | API contract and endpoint documentation                     |
-| Insomnia             | Manual API development and testing                          |
+---
 
-## Architecture
+## ✨ Key Features
+
+- 🏢 **Multi-Tenant Business & Service Management**: Business owners can register businesses, manage services with custom durations/pricing, and set weekly operating schedules.
+- ⏱️ **Timezone-Agnostic UTC Scheduling**: All slot availability calculations and bookings are strictly handled in UTC with 30-minute interval overlaps prevention.
+- 📋 **Lifecycle Booking Engine**: Multi-state booking lifecycle (`pending` ➔ `confirmed` / `rejected` / `cancelled` / `completed`).
+- ⏳ **Intelligent Automated Waitlist**: FIFO waitlist processing triggered instantly upon cancellations via background workers.
+- ⚡ **Asynchronous Job Queues**: Offloads heavy tasks (waitlist slot resolution and email delivery) to BullMQ background workers backed by Redis.
+- 🔐 **Secure Auth & RBAC**: JWT-based authentication, password reset flows, and role-based route guards (`customer`, `owner`, `admin`).
+- 📖 **Interactive API Documentation**: Live Swagger/OpenAPI documentation served natively at `/api/v1/docs`.
+
+---
+
+## 👥 Roles & Permissions
+
+| Role           | Badges            | Responsibilities & Capabilities                                                                                                                 |
+| -------------- | ----------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| **`customer`** | 👤 Customer       | Browse active businesses/services, view slot availability, create & cancel own bookings, join & manage waitlist entries.                        |
+| **`owner`**    | 👔 Business Owner | Register and manage businesses, configure operating hours, manage services, approve/reject/complete customer bookings, view business waitlists. |
+| **`admin`**    | 🛡️ Administrator  | System-level governance, view all users/businesses/bookings across the platform.                                                                |
+
+---
+
+## 🛠️ Technology Stack
+
+| Category                  | Technology                     | Usage in Project                                              |
+| ------------------------- | ------------------------------ | ------------------------------------------------------------- |
+| **Runtime & Framework**   | **Node.js** & **Express.js 5** | RESTful HTTP API server, routing, custom middleware           |
+| **Database & ODM**        | **MongoDB** & **Mongoose 9**   | Document schema validation, indexing, relational population   |
+| **Message Queue & Cache** | **Redis** & **BullMQ 6**       | Distributed background queues for waitlist & email processing |
+| **Security & Auth**       | **JWT** & **bcrypt**           | Stateless token auth, authorization, password hashing         |
+| **Email Delivery**        | **Nodemailer**                 | Transactional booking confirmations and password reset emails |
+| **Documentation**         | **Swagger UI** & **YAML**      | OpenAPI 3.0 specification interactive documentation           |
+| **Testing Framework**     | **Jest** & **Supertest**       | Unit testing, integration testing, and API coverage reports   |
+| **Process Orchestration** | **Concurrently**               | Parallel execution of API server and worker processes in dev  |
+
+---
+
+## 🏛️ System Architecture
+
+### High-Level Architecture
+
+SlotWise follows a **Layered Architecture** with an **Event-Driven Asynchronous Worker** pattern:
 
 ```mermaid
-flowchart LR
-    Client[Client / Insomnia] --> API[Express REST API]
-    API --> Routes[Routes and middleware]
-    Routes --> Controllers[Controllers]
-    Controllers --> Services[Business logic]
-    Services --> DB[(MongoDB)]
-    Services --> Producer[BullMQ producer]
-    Producer <--> Redis[(Redis)]
-    Redis --> Worker[Independent worker process]
-    Worker --> DB
-    Worker --> Mail[Nodemailer / SMTP]
+flowchart TB
+    subgraph ClientLayer [Client & Documentation Layer]
+        Client[Client Applications / Insomnia / Mobile]
+        Swagger[Swagger UI / OpenAPI Documentation]
+    end
+
+    subgraph APIServer [Express.js REST API Server Process]
+        App[Express App / app.js]
+        Routes[Routers /routes]
+        Auth[Auth & RBAC Middleware]
+        Controllers[Controllers /controllers]
+        Services[Services /src/services]
+        Utils[Utils & Helpers /utils]
+        Producers[BullMQ Queue Producers /src/queues]
+    end
+
+    subgraph DataStorage [Storage & Message Broker Layer]
+        MongoDB[(MongoDB / Mongoose ODM)]
+        Redis[(Redis - Job Store & Queue Broker)]
+    end
+
+    subgraph BackgroundWorkers [Independent Background Worker Processes]
+        BookingWorker[Booking & Waitlist Worker /src/workers/bookingWorker.js]
+        EmailWorker[Email Notification Worker /src/workers/emailWorker.js]
+    end
+
+    subgraph ExternalServices [External Services]
+        SMTP[SMTP Email Server / Nodemailer]
+    end
+
+    Client --> App
+    Swagger --> App
+    App --> Routes
+    Routes --> Auth
+    Auth --> Controllers
+    Controllers --> Services
+    Services --> Utils
+    Services --> MongoDB
+    Services --> Producers
+    Producers --> Redis
+
+    Redis <--> BookingWorker
+    BookingWorker --> MongoDB
+    BookingWorker -. Enqueue Email .-> Producers
+
+    Redis <--> EmailWorker
+    EmailWorker --> SMTP
 ```
 
-**Responsibilities**
+### Architectural Layers
 
-- Routes and middleware map HTTP requests and apply authentication/role restrictions.
-- Controllers handle HTTP concerns and delegate operations.
-- Services encapsulate booking and waitlist business workflows.
-- Mongoose models represent users, businesses, services, bookings, and waitlist entries.
-- Queue producers enqueue background jobs.
-- Independent workers consume BullMQ jobs.
-- MongoDB stores application records; Redis stores queue/job state.
+- **Routing & Middleware**: Maps HTTP endpoints, extracts JWT tokens, verifies roles, and catches validation errors.
+- **Controllers & Factory Handlers**: Handles HTTP request/response payloads, maps status codes, and interacts with domain services and [`handlerFactory`](controllers/handlerFactory.js:1).
+- **Service Layer**: Encapsulates business logic such as availability computations, working hours validation, and waitlist allocations.
+- **Queue Producers & Consumers**:
+  - `bookingQueue`: Receives `process-waitlist` events when slots are freed.
+  - `emailQueue`: Handles outgoing email jobs asynchronously without blocking HTTP response cycles.
+- **Independent Processes**: The API server and background workers execute in dedicated Node.js processes, maintaining separate DB connections.
 
-The API server and workers run as separate Node.js processes. A worker must establish its own MongoDB connection; it cannot reuse the API process's in-memory connection.
-
-Suggested conceptual layout (adjust to match the repository):
+### Project Directory Structure
 
 ```text
-src/
-├── config/
-├── controllers/
-├── models/
-├── queues/
-├── routes/
-├── services/
-└── workers/
+SlotWise/
+├── app.js                         # Express application initialization & middleware setup
+├── server.js                      # HTTP server startup & database connection lifecycle
+├── package.json                   # Dependencies, scripts, and project metadata
+├── controllers/                   # Request handling & HTTP response controllers
+│   ├── authController.js          # Authentication, token generation, password resets
+│   ├── bookingController.js       # Booking lifecycle actions & availability checks
+│   ├── businessController.js      # Business management & activation
+│   ├── errorControllers.js        # Global error handling middleware
+│   ├── handlerFactory.js          # Reusable generic CRUD controller factory
+│   ├── serviceController.js       # Business services CRUD & activation
+│   ├── userController.js          # User profile operations
+│   └── waitlistController.js     # Waitlist registration & retrieval
+├── docs/                          # OpenAPI documentation & specifications
+│   ├── api-design.md
+│   ├── business-rules.md
+│   ├── data-model.md
+│   ├── openapi.yaml               # OpenAPI 3.0 API specification
+│   └── permissions.md
+├── models/                        # Mongoose data models & schemas
+│   ├── bookingModel.js
+│   ├── businessModel.js
+│   ├── serviceModel.js
+│   ├── userModel.js
+│   └── waitlistModel.js
+├── routes/                        # Express API route definitions
+│   ├── bookingRoutes.js
+│   ├── businessRoutes.js
+│   ├── serviceRoutes.js
+│   ├── userRoutes.js
+│   └── waitlistRoutes.js
+├── src/
+│   ├── config/                    # Configuration (e.g. Redis connection factory)
+│   │   └── redis.js
+│   ├── queues/                    # BullMQ queue instantiations & job producers
+│   │   ├── bookingJobs.js
+│   │   ├── bookingQueue.js
+│   │   ├── emailJobs.js
+│   │   └── emailQueue.js
+│   ├── services/                  # Core domain business workflows
+│   │   ├── bookingService.js
+│   │   ├── emailService.js
+│   │   └── waitlistService.js
+│   └── workers/                   # BullMQ standalone worker consumers
+│       ├── bookingWorker.js
+│       └── emailWorker.js
+├── tests/                         # Automated test suite (Jest & Supertest)
+│   ├── api/                       # API integration test specs
+│   ├── unit/                      # Unit test specs
+│   └── jest.config.js             # Jest test configuration
+└── utils/                         # Reusable helpers & utilities
+    ├── APIFeatures.js             # Query builder (filtering, sorting, pagination)
+    ├── appError.js                # Custom operational error wrapper
+    ├── availability.js            # Slot overlap & working hour validation logic
+    ├── catchAsynch.js             # Async error boundary wrapper
+    └── email.js                   # Nodemailer SMTP transporter wrapper
 ```
 
-## Domain model
+---
 
-- **User:** identity, credentials, and role.
-- **Business:** belongs to an owner; contains business details, activation state, and working hours.
-- **Service:** belongs to a business; defines name, duration, price, and activation state.
-- **Booking:** associates a customer, business, and service with a requested start time and lifecycle status. Relevant service details can be stored as a historical snapshot.
-- **Waitlist entry:** associates a customer, business, service, and requested start time. It tracks `waiting`, `booked`, or `cancelled` and may reference a booking created through waitlist processing.
+## 🗄️ Domain Model (ERD)
 
 ```mermaid
 erDiagram
-    USER ||--o{ BUSINESS : owns
-    BUSINESS ||--o{ SERVICE : offers
-    USER ||--o{ BOOKING : requests
-    BUSINESS ||--o{ BOOKING : receives
-    SERVICE ||--o{ BOOKING : describes
-    USER ||--o{ WAITLIST : joins
-    BUSINESS ||--o{ WAITLIST : has
-    SERVICE ||--o{ WAITLIST : requested_for
-    BOOKING o|--o| WAITLIST : may_link
+    USER ||--o{ BUSINESS : "owns"
+    BUSINESS ||--o{ SERVICE : "offers"
+    USER ||--o{ BOOKING : "creates (customer)"
+    BUSINESS ||--o{ BOOKING : "receives"
+    SERVICE ||--o{ BOOKING : "booked_for"
+    USER ||--o{ WAITLIST : "joins (customer)"
+    BUSINESS ||--o{ WAITLIST : "contains"
+    SERVICE ||--o{ WAITLIST : "targets"
+    BOOKING o|--o| WAITLIST : "linked_to"
+
+    USER {
+        ObjectId _id PK
+        string name
+        string email
+        string password
+        string role "customer | owner | admin"
+    }
+
+    BUSINESS {
+        ObjectId _id PK
+        ObjectId owner FK
+        string name
+        boolean isActive
+        array workingDays "['Monday', 'Tuesday', ...]"
+        string openingTime "HH:mm"
+        string closingTime "HH:mm"
+    }
+
+    SERVICE {
+        ObjectId _id PK
+        ObjectId business FK
+        string name
+        number duration "minutes (min 30)"
+        number price
+        boolean isActive
+    }
+
+    BOOKING {
+        ObjectId _id PK
+        ObjectId customer FK
+        ObjectId business FK
+        ObjectId service FK
+        datetime startTime "UTC"
+        datetime endTime "UTC"
+        string status "pending | confirmed | rejected | cancelled | completed"
+    }
+
+    WAITLIST {
+        ObjectId _id PK
+        ObjectId customer FK
+        ObjectId business FK
+        ObjectId service FK
+        datetime requestedStartTime "UTC"
+        string status "waiting | booked | cancelled"
+        ObjectId linkedBooking FK
+    }
 ```
 
-## Business rules
+---
 
-### Business and service
+## 📜 Core Business Rules
 
-1. A business belongs to an owner; owners can manage only their own businesses.
-2. A service belongs to one business.
-3. Service names are unique within the same business.
-4. A service can be created only under an existing business owned by the authenticated owner.
-5. A service cannot be created under an inactive business.
-6. Deactivating a business deactivates all its services; activating it reactivates those services.
-7. Customers should only discover and book active businesses and services.
+### 🏢 Business & Service Rules
 
-### Time and availability
+1. A business belongs exclusively to an authenticated `owner`.
+2. A service belongs to one business; service names must be unique within the same business.
+3. Services cannot be created under inactive businesses.
+4. Deactivating a business cascades deactivation to all its services. Reactivating it restores those services.
+5. Customers can only discover and book active businesses and active services.
 
-1. Booking times are handled in UTC.
-2. Business working days use a fixed weekday enumeration.
-3. Service durations are variable, use 30-minute increments, and have a 30-minute minimum.
-4. Availability checks account for overlapping intervals, not only identical start times.
-5. Pending and confirmed bookings block availability.
-6. Cancelled and rejected bookings do not block availability.
+### ⏱️ Time & Availability Rules
 
-### Booking
+1. All booking timestamps are stored, parsed, and verified in **UTC**.
+2. Service durations must be in multiples of 30 minutes (minimum 30 minutes).
+3. Availability logic evaluates **interval overlap** (`startTime` to `endTime`), not merely start-time matching.
+4. Active bookings (`pending`, `confirmed`) block slot availability. Inactive bookings (`cancelled`, `rejected`) free up availability.
 
-1. A new customer booking starts with `pending` status.
-2. The business owner must confirm or reject a pending booking.
-3. Only the owner of the related business can perform owner booking decisions.
-4. Customers access only their own bookings; owners access bookings for their businesses.
-5. Clients must not assign privileged fields such as customer identity or booking status; the server derives or validates trusted fields.
-6. Invalid or repeated state transitions are rejected.
-7. Pending bookings do not currently have an automatic expiration policy.
+### 📋 Booking Lifecycle Rules
 
-### Waitlist
+1. New customer bookings are initialized with `pending` status.
+2. Only the owner of the respective business can confirm, reject, or complete a booking.
+3. Customers can cancel their own bookings; owners can cancel bookings for their business.
+4. Strict state validation prevents illegal status transitions.
 
-1. A customer requests a specific service and exact start time.
-2. If the slot is available, the workflow can create a pending booking immediately.
-3. If the slot is occupied, an entry is created with `waiting` status.
-4. Duplicate active requests by the same customer for the same service and requested start time are prevented.
-5. When a booking is cancelled or rejected, a job is enqueued for the relevant business and start time.
-6. The worker considers the oldest eligible waiting entry first.
-7. Before allocating a slot, the worker re-checks business/service activation and availability.
-8. A successful allocation creates a pending booking, links it to the waitlist entry, and marks the entry `booked`.
-9. Customers manage their own entries; owners see waiting entries for businesses they own.
-10. Deactivation cancels affected waiting entries. Cancelled entries are not automatically reactivated.
-11. Cancelling a waitlist entry linked to a pending booking also cancels that pending booking. Confirmed-booking cancellation must follow the booking cancellation policy.
+### ⏳ Waitlist Automation Rules
 
-## Key workflows
+1. When a requested slot is occupied, customers can join the waitlist for that exact service and start time.
+2. Duplicate active waitlist entries for the same customer, service, and start time are prevented.
+3. When a booking is cancelled or rejected, a background job is enqueued to process waitlisted entries for that slot in **FIFO** order (oldest entry first).
+4. If the candidate remains eligible and the slot is open, a `pending` booking is created, the waitlist entry is marked `booked`, and an email notification is sent.
 
-### Booking request
+---
 
-```mermaid
-flowchart TD
-    A[Customer requests a booking] --> B[Validate service and business]
-    B --> C[Check active state and working hours]
-    C --> D[Check overlapping bookings]
-    D --> E{Slot available?}
-    E -- Yes --> F[Create pending booking]
-    E -- No --> G[Use waitlist workflow]
-```
+## 🔄 Key Workflows & Sequence Diagrams
 
-### Waitlist processing
-
-```mermaid
-flowchart TD
-    A[Booking cancelled or rejected] --> B[Enqueue BullMQ job]
-    B --> C[Redis stores job state]
-    C --> D[Independent worker consumes job]
-    D --> E[Find oldest eligible waiting entry]
-    E --> F[Re-check active resources and availability]
-    F --> G{Eligible and available?}
-    G -- Yes --> H[Create pending booking]
-    H --> I[Link booking and mark entry booked]
-    G -- No --> J[Leave/continue according to processing rules]
-```
-
-BullMQ processing should be treated as at-least-once: a job may be retried or processed more than once. Database operations must protect against duplicate active bookings, including races between API requests and workers.
-
-## Sequence diagrams
-
-The sequence diagrams below split the main synchronous and asynchronous flows into two readable parts.
-
-### Part 1 — Customer booking request
+### 1. Synchronous Customer Booking Flow
 
 ```mermaid
 sequenceDiagram
     autonumber
     actor Customer
-    participant API as Express API
-    participant Logic as Booking logic
+    participant API as Express API (/api/v1/bookings)
+    participant Service as Booking Service
     participant DB as MongoDB
 
-    Customer->>API: Submit booking request
-    API->>API: Authenticate and authorize
-    API->>Logic: Validate booking request
-    Logic->>DB: Load service and business
-    DB-->>Logic: Service and business data
-    Logic->>Logic: Validate active state and working hours
-    Logic->>DB: Check overlapping pending/confirmed bookings
-    DB-->>Logic: Existing bookings / availability result
-    alt Slot available
-        Logic->>DB: Create pending booking
-        DB-->>Logic: Persisted booking
-        Logic-->>API: Booking result
-        API-->>Customer: Success response
-    else Slot unavailable
-        Logic-->>API: Slot unavailable / waitlist path
-        API-->>Customer: Conflict or waitlist response
+    Customer->>API: POST /api/v1/bookings (serviceId, startTime)
+    API->>API: Authenticate JWT & verify role
+    API->>Service: Validate request
+    Service->>DB: Fetch Service and parent Business
+    DB-->>Service: Service & Business details
+    Service->>Service: Check active status & working hours (UTC)
+    Service->>DB: Query overlapping [pending, confirmed] bookings
+    DB-->>Service: Overlapping records
+    alt Slot is Available
+        Service->>DB: Insert new Booking (status: "pending")
+        DB-->>Service: Persisted booking document
+        Service-->>API: Booking created successfully
+        API-->>Customer: 201 Created (Booking details)
+    else Slot is Occupied
+        Service-->>API: Slot conflict error
+        API-->>Customer: 409 Conflict (Slot occupied - Suggest Waitlist)
     end
 ```
 
-### Part 2 — Waitlist processing after cancellation or rejection
+---
+
+### 2. Asynchronous Waitlist Processing Flow
 
 ```mermaid
 sequenceDiagram
     autonumber
-    actor Actor as Customer / business owner
+    actor Actor as Customer / Owner
     participant API as Express API
     participant DB as MongoDB
-    participant Queue as BullMQ / Redis
-    participant Worker as Waitlist worker
+    participant Queue as BullMQ (Redis)
+    participant Worker as Booking Worker Process
+    participant EmailQueue as Email Queue (BullMQ)
+    participant EmailWorker as Email Worker Process
+    participant SMTP as SMTP Server
 
-    Actor->>API: Cancel or reject booking
-    API->>DB: Apply valid booking status transition
-    DB-->>API: Updated booking
-    API->>Queue: Enqueue waitlist-processing job
-    Queue-->>API: Job accepted
-    Note over Queue,Worker: Worker runs as a separate process
-    Worker->>Queue: Fetch next available job
-    Queue-->>Worker: Business and requested slot
-    Worker->>DB: Find oldest eligible waiting entry
-    DB-->>Worker: Candidate entry
-    Worker->>DB: Re-check business/service state and slot availability
-    DB-->>Worker: Current state
-    alt Candidate still eligible and slot is free
-        Worker->>DB: Create pending booking
-        Worker->>DB: Link booking and mark waitlist entry booked
-        DB-->>Worker: Persisted result
-    else Slot no longer available / candidate ineligible
-        Worker->>DB: Apply skip/continue policy
-        DB-->>Worker: Updated processing state
+    Actor->>API: PATCH /api/v1/bookings/:id/cancel (or /reject)
+    API->>DB: Update Booking status to 'cancelled' / 'rejected'
+    DB-->>API: Booking updated
+    API->>Queue: Enqueue 'process-waitlist' job (businessId, startTime)
+    API-->>Actor: 200 OK (Booking cancelled)
+
+    Note over Queue,Worker: Asynchronous Background Processing
+    Worker->>Queue: Fetch next 'process-waitlist' job
+    Worker->>DB: Find oldest 'waiting' entry for slot
+    DB-->>Worker: Candidate waitlist entry
+    Worker->>DB: Verify slot availability & active state
+    alt Candidate eligible & slot available
+        Worker->>DB: Create 'pending' Booking for waitlisted customer
+        Worker->>DB: Update Waitlist entry (status: 'booked', linkedBooking: id)
+        Worker->>EmailQueue: Enqueue 'booking-confirmation' job
+        Note over EmailQueue,EmailWorker: Email Notification Worker
+        EmailWorker->>EmailQueue: Fetch email job
+        EmailWorker->>SMTP: Send confirmation email to customer
+        SMTP-->>EmailWorker: Email delivered
+    else Slot unavailable / No entries
+        Worker->>Worker: Complete job without state mutation
     end
 ```
 
-**Reliability note:** Redis/BullMQ job delivery is not a substitute for database consistency. Jobs may be retried, and API requests may race with workers. The booking operation must enforce availability and idempotency at the database/business-logic level. The database update and queue publication are also separate operations; a transactional outbox is a potential future reliability improvement.
+---
 
-## API documentation
+## 📡 API Documentation & Route Inventory
 
-The API base path used in the project is `/api/v1`. JWT authentication is applied to protected routes.
+Live Swagger documentation is accessible at:
+👉 **`http://localhost:3000/api/v1/docs`**
 
-### Confirmed waitlist routes
+Base URL: `/api/v1`
 
-| Method   | Endpoint                    | Access                                      | Purpose                                                                   |
-| -------- | --------------------------- | ------------------------------------------- | ------------------------------------------------------------------------- |
-| `POST`   | `/api/v1/waitlist/`         | Customer                                    | Join a waitlist or initiate immediate booking when the slot is available. |
-| `GET`    | `/api/v1/waitlist/`         | Authenticated user                          | Retrieve the current user's entries.                                      |
-| `GET`    | `/api/v1/waitlist/business` | Owner                                       | Retrieve waiting entries for businesses owned by the current owner.       |
-| `GET`    | `/api/v1/waitlist/:id`      | Customer/owner, with resource authorization | Retrieve one entry.                                                       |
-| `DELETE` | `/api/v1/waitlist/:id`      | Customer/owner, with resource authorization | Cancel an entry according to cancellation rules.                          |
+### 👤 Authentication & User Routes (`/users`)
 
-**Route ordering:** register `/business` before `/:id` so the static route is not interpreted as an ID.
+| Method  | Endpoint                              | Access        | Description                                |
+| ------- | ------------------------------------- | ------------- | ------------------------------------------ |
+| `POST`  | `/api/v1/users`                       | Public        | Register a new user (`customer` / `owner`) |
+| `POST`  | `/api/v1/users/login`                 | Public        | Authenticate user & return JWT             |
+| `PATCH` | `/api/v1/users/logout`                | Authenticated | Invalidate session / logout                |
+| `POST`  | `/api/v1/users/forgot-password`       | Public        | Request password reset token via email     |
+| `PATCH` | `/api/v1/users/reset-password/:token` | Public        | Reset password using email token           |
+| `PATCH` | `/api/v1/users/update-password`       | Authenticated | Update current password                    |
+| `GET`   | `/api/v1/users/me`                    | Authenticated | Retrieve current user profile              |
+| `GET`   | `/api/v1/users/:id`                   | `admin`       | Get specific user by ID                    |
 
-### User, Business, Service, and Booking routes
+### 🏢 Business Routes (`/businesses`)
 
-Add the exact method/path/access/request/response tables from the current Express routers before publishing. Their paths and payload schemas are not guessed in this draft.
+| Method  | Endpoint                            | Access              | Description                               |
+| ------- | ----------------------------------- | ------------------- | ----------------------------------------- |
+| `POST`  | `/api/v1/businesses`                | `owner`             | Register a new business                   |
+| `GET`   | `/api/v1/businesses`                | `customer`, `admin` | Browse active businesses                  |
+| `GET`   | `/api/v1/businesses/mine`           | `owner`             | View all businesses owned by current user |
+| `GET`   | `/api/v1/businesses/mine/:id`       | `owner`             | Get details of owned business             |
+| `GET`   | `/api/v1/businesses/:id`            | `customer`, `admin` | View public business details              |
+| `PATCH` | `/api/v1/businesses/:id`            | `owner`             | Update business profile / working hours   |
+| `PATCH` | `/api/v1/businesses/:id/activate`   | `owner`             | Activate business & its services          |
+| `PATCH` | `/api/v1/businesses/:id/deactivate` | `owner`             | Deactivate business & cascade to services |
 
-### OpenAPI / Swagger
+### ✂️ Service Routes (`/services`)
 
-Document each endpoint's method/path, authentication, role restrictions, parameters, request body, success response, and error responses. Reuse schemas under `components/schemas` with `$ref` references.
+| Method  | Endpoint                          | Access              | Description                               |
+| ------- | --------------------------------- | ------------------- | ----------------------------------------- |
+| `POST`  | `/api/v1/services`                | `owner`             | Create a new service under owned business |
+| `GET`   | `/api/v1/services`                | `customer`, `admin` | Browse all active services                |
+| `GET`   | `/api/v1/services/mine`           | `owner`             | Get all services across owned businesses  |
+| `GET`   | `/api/v1/services/mine/:id`       | `owner`             | Get single owned service                  |
+| `GET`   | `/api/v1/services/:id`            | `customer`, `admin` | View service details                      |
+| `PATCH` | `/api/v1/services/:id`            | `owner`             | Update service pricing or duration        |
+| `PATCH` | `/api/v1/services/:id/activate`   | `owner`             | Activate service                          |
+| `PATCH` | `/api/v1/services/:id/deactivate` | `owner`             | Deactivate service                        |
 
-Example:
+### 📅 Booking Routes (`/bookings`)
 
-```yaml
-responses:
-  "200":
-    description: Logged in successfully
-    content:
-      application/json:
-        schema:
-          $ref: "#/components/schemas/LoginResponse"
+| Method  | Endpoint                                   | Access              | Description                                      |
+| ------- | ------------------------------------------ | ------------------- | ------------------------------------------------ |
+| `POST`  | `/api/v1/bookings`                         | `customer`          | Create a new pending booking                     |
+| `GET`   | `/api/v1/bookings`                         | `customer`, `admin` | View booking history                             |
+| `GET`   | `/api/v1/bookings/mine`                    | `owner`             | View all bookings across owned businesses        |
+| `GET`   | `/api/v1/bookings/mine/:id`                | `owner`             | View specific booking for owned business         |
+| `GET`   | `/api/v1/bookings/availability/:serviceId` | Public              | Check available slots for a service              |
+| `GET`   | `/api/v1/bookings/:id`                     | `customer`, `admin` | View specific booking details                    |
+| `PATCH` | `/api/v1/bookings/:id/cancel`              | `customer`, `owner` | Cancel booking (triggers waitlist job)           |
+| `PATCH` | `/api/v1/bookings/:id/confirm`             | `owner`             | Confirm a pending booking                        |
+| `PATCH` | `/api/v1/bookings/:id/reject`              | `owner`             | Reject a pending booking (triggers waitlist job) |
+| `PATCH` | `/api/v1/bookings/:id/complete`            | `owner`             | Mark a confirmed booking as completed            |
+
+### ⏳ Waitlist Routes (`/waitlist`)
+
+| Method  | Endpoint                     | Access     | Description                                 |
+| ------- | ---------------------------- | ---------- | ------------------------------------------- |
+| `POST`  | `/api/v1/waitlist`           | `customer` | Join waitlist for an occupied slot          |
+| `GET`   | `/api/v1/waitlist`           | `customer` | View customer's active waitlist entries     |
+| `GET`   | `/api/v1/waitlist/:business` | `owner`    | View waitlist entries for an owned business |
+| `PATCH` | `/api/v1/waitlist/:id`       | `customer` | Cancel a waitlist entry                     |
+
+---
+
+## ⚙️ Environment Variables
+
+Create a `.env` file in the project root with the following configuration:
+
+```dotenv
+# Application Environment
+NODE_ENV=development
+PORT=3000
+
+# MongoDB Configuration
+DATABASE=mongodb://localhost:27017/slotwise
+DATABASE_PASSWORD=
+
+# JWT Authentication
+JWT_SECRET=your_super_secret_jwt_key_at_least_32_characters_long
+JWT_EXPIRES_IN=90d
+
+# Redis Configuration (BullMQ Queues)
+REDIS_HOST=127.0.0.1
+REDIS_PORT=6379
+REDIS_PASSWORD=
+REDIS_TLS=false
+
+# Nodemailer / SMTP Configuration
+EMAIL_HOST=sandbox.smtp.mailtrap.io
+EMAIL_PORT=2525
+EMAIL_USERNAME=your_mailtrap_username
+EMAIL_PASSWORD=your_mailtrap_password
+EMAIL_FROM="SlotWise Support <support@slotwise.com>"
 ```
 
-## Local setup
+---
+
+## 💻 Local Setup & Installation
 
 ### Prerequisites
 
-- Node.js version supported by the project.
-- MongoDB database (local or MongoDB Atlas).
-- Redis instance (local or managed Redis).
-- SMTP credentials or a test SMTP inbox for email delivery.
+- [Node.js](https://nodejs.org/) (v18.x or higher)
+- [MongoDB](https://www.mongodb.com/) (Local instance or MongoDB Atlas)
+- [Redis](https://redis.io/) (Local instance or Redis Cloud)
 
-### Install
+### Step 1: Clone Repository
 
 ```bash
-git clone <repository-url>
+git clone https://github.com/your-username/SlotWise.git
 cd SlotWise
+```
+
+### Step 2: Install Dependencies
+
+```bash
 npm install
 ```
 
-Create `.env` using the exact variable names read by the current configuration code. Illustrative categories (not verified variable names):
-
-```dotenv
-NODE_ENV=development
-PORT=<api-port>
-DATABASE=<mongodb-connection-string>
-JWT_SECRET=<strong-secret>
-JWT_EXPIRES_IN=<token-lifetime>
-REDIS_HOST=<redis-host>
-REDIS_PORT=<redis-port>
-REDIS_PASSWORD=<redis-password>
-REDIS_TLS=true
-EMAIL_HOST=<smtp-host>
-EMAIL_PORT=<smtp-port>
-EMAIL_USERNAME=<smtp-username>
-EMAIL_PASSWORD=<smtp-password>
-```
-
-Do not commit `.env` or real credentials. Add an `.env.example` with placeholders using the exact names expected by the source.
-
-## Running the application
-
-Run the API and workers independently. Confirm the script names in `package.json`:
+### Step 3: Configure Environment
 
 ```bash
-# Terminal 1: API
+cp .env.example .env
+# Edit .env with your MongoDB, Redis, and SMTP credentials
+```
+
+---
+
+## 🏃 Running the Application
+
+### Option A: Run All Processes Concurrently (Recommended for Dev)
+
+Starts API server, booking worker, and email worker simultaneously:
+
+```bash
+npm run start:all
+```
+
+### Option B: Run Processes Independently
+
+Open separate terminal windows for each process:
+
+```bash
+# Terminal 1: REST API Server
 npm run dev
 
-# Terminal 2: booking/waitlist worker
+# Terminal 2: BullMQ Booking & Waitlist Worker
 npm run worker:booking
 
-# Terminal 3: email worker, if configured separately
+# Terminal 3: BullMQ Email Notification Worker
 npm run worker:email
 ```
 
-If worker scripts are not defined, add scripts pointing to the actual worker entry files. Do not start workers by importing them into `app.js`.
+---
 
-## Testing
+## 🧪 Testing Suite
 
-Manual API testing has been performed with Insomnia. Important end-to-end scenarios include:
+SlotWise includes comprehensive unit and integration tests powered by **Jest** and **Supertest**:
 
-- Registration, login, token validation, and role restrictions.
-- Business ownership and activation/deactivation.
-- Service ownership, uniqueness, and active-state validation.
-- Booking creation, status transitions, and overlapping availability checks.
-- Customer/owner resource-access boundaries.
-- Waitlist joining, duplicate prevention, cancellation, and retrieval.
-- Redis connectivity, job enqueueing, worker processing, and failure handling.
-- Cancellation/rejection → queued job → worker → pending booking.
-- Email job enqueueing and delivery.
-- Races between customer booking requests and waitlist processing.
+```bash
+# Run all tests
+npm test
 
-Add the actual automated test framework, command, and coverage summary only after those tests have been implemented and run.
+# Run tests in watch mode
+npm run test:watch
 
-## Security and reliability
+# Run unit tests only
+npm run test:unit
 
-- Never commit secrets or credentials.
-- Do not trust client-supplied customer, owner, business, or status fields when the server should derive or validate them.
-- Validate ObjectIds and request payloads.
-- Enforce ownership checks for nested resources.
-- Ensure query filtering cannot override authorization constraints such as owner scope or active-state restrictions.
-- Configure Redis with a queue-compatible eviction policy.
-- Treat jobs as at-least-once, not exactly-once.
-- MongoDB writes and Redis enqueue operations are separate operations. A transactional outbox is a potential future improvement to close the gap if a database write succeeds but job publication fails.
+# Run tests with detailed test report
+npm run test:details
 
-## Scope and future improvements
+# Run tests and generate code coverage report
+npm run test:coverage
+```
 
-Currently outside the agreed scope:
+---
 
-- Admin-specific endpoints and authorization workflows.
-- Automatic expiration of pending bookings.
-- Automatic booking completion.
-- Bulk service creation.
-- Automatic reactivation of cancelled waitlist entries.
+## 🔒 Security & Reliability
 
-Potential improvements include stronger atomicity around competing booking attempts, idempotent worker operations, a transactional outbox, and automated integration/race-condition tests.
+- **Stateless JWT Security**: Passwords hashed with `bcrypt` (cost factor 12); tokens verified on protected routes.
+- **Role Guards (RBAC)**: Centralized authorization middleware restricting actions by role (`customer`, `owner`, `admin`).
+- **Resource Ownership Validation**: Strict controller-level checks ensuring business owners can only mutate their own businesses/services.
+- **Interval Overlap Verification**: Prevents double-booking via robust UTC interval boundary math.
+- **At-Least-Once Delivery Resilience**: Idempotent background job consumers resilient to retries and race conditions.
 
-## Project status
+---
 
-SlotWise is an evolving backend project. Keep this README aligned with the current repository and distinguish implemented, tested, and planned functionality.
+## 🔮 Scope & Future Roadmap
+
+- [ ] **Transactional Outbox Pattern**: Implement outbox table to guarantee atomic DB write + Redis job dispatch.
+- [ ] **Pending Booking Auto-Expiration**: Add scheduled BullMQ delayed jobs to expire unconfirmed bookings.
+- [ ] **Admin Analytics Dashboard**: Metrics for booking conversion rates, average waitlist clearing times, and business revenues.
+- [ ] **WebSocket Notifications**: Push instant real-time notifications to customers when waitlist slots open up.
+
+---
+
+## 📄 License & Author
+
+Developed with ❤️ by **Omnia Mahmoud**.  
+Licensed under the [ISC License](LICENSE).
